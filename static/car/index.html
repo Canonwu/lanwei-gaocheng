@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#08090b" />
+    <title>览蔚高程 · 车机版</title>
+    <link rel="icon" type="image/png" href="./assets/icon-128.png" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="stylesheet" href="./car.css?v=0.17.2" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand" aria-hidden="true">
+          <img src="./assets/icon-128.png" alt="" />
+          <span>览蔚高程</span>
+        </div>
+        <button class="route-title" id="routeTitleBtn" type="button">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
+          <span class="route-title-label" id="routeTitleLabel">当前路线</span>
+          <span class="route-title-text" id="routeTitle">点这里选择路线</span>
+        </button>
+        <div class="chip" id="locChip" data-state="idle"><i></i><span id="locChipText">未跟随</span></div>
+        <div class="chip net" id="netChip" hidden><i></i><span>无网络</span></div>
+        <div class="clock" id="clock">--:--</div>
+        <button class="icon-btn" id="voiceBtn" type="button" aria-pressed="true" aria-label="提示音">
+          <svg class="icon voice-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6" /><path d="M18 6.5a7.6 7.6 0 0 1 0 11" /></svg>
+          <svg class="icon voice-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" /><path d="M16 9.5l4.5 5M20.5 9.5L16 14.5" /></svg>
+        </button>
+        <button class="icon-btn" id="settingsBtn" type="button" aria-label="设置">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l7.97 4.6v9.2L12 21.2l-7.97-4.6V7.4z" /><circle cx="12" cy="12" r="3.2" /></svg>
+        </button>
+      </header>
+
+      <main class="drive" id="driveView">
+        <section class="pane instrument" aria-label="行车仪表">
+          <div class="elev-row">
+            <div class="elev">
+              <div class="label" id="elevLabel">当前海拔</div>
+              <div class="elev-value"><span id="elevValue">--</span><small>m</small></div>
+            </div>
+            <div class="minis">
+              <div class="mini" id="gradeBox">
+                <span class="label">前方坡度</span>
+                <b id="gradeValue">--</b>
+              </div>
+              <div class="mini">
+                <span class="label">车速 km/h</span>
+                <b id="speedValue">--</b>
+              </div>
+            </div>
+          </div>
+
+          <div class="alert" id="alertCard" data-level="idle" aria-live="polite">
+            <div class="alert-head">
+              <b id="alertTitle">还没有路线</b>
+              <span class="badge" id="alertBadge" hidden></span>
+            </div>
+            <p id="alertMessage">点上方“选择路线”，输入起点和终点。</p>
+          </div>
+
+          <div class="stats">
+            <div class="stat"><span class="label">剩余距离</span><b id="remainDistance">--</b></div>
+            <div class="stat"><span class="label" id="etaLabel">预计用时</span><b id="etaValue">--</b></div>
+            <div class="stat"><span class="label">剩余爬升</span><b id="remainAscent">--</b></div>
+            <div class="stat"><span class="label">剩余下降</span><b id="remainDescent">--</b></div>
+          </div>
+
+          <div class="next-stop" id="nextStop" hidden>
+            <span class="next-stop-no" id="nextStopNo"></span>
+            <span class="next-stop-name" id="nextStopName"></span>
+            <b id="nextStopValue"></b>
+          </div>
+
+          <div class="progress" aria-hidden="true"><div id="progressBar"></div></div>
+
+          <div class="actions">
+            <button class="btn primary" id="followBtn" type="button">选择路线</button>
+            <button class="btn" id="pauseBtn" type="button" hidden>暂停</button>
+            <button class="btn" id="nudgeBackBtn" type="button" hidden>−1 km</button>
+            <button class="btn" id="nudgeFwdBtn" type="button" hidden>+1 km</button>
+            <button class="btn danger" id="exitRouteBtn" type="button" hidden>退出路线</button>
+          </div>
+          <p class="note" id="followNote"></p>
+        </section>
+
+        <section class="pane chart-panel" aria-label="高程曲线">
+          <div class="chart-head">
+            <div class="chart-title">
+              <h2>高程曲线</h2>
+              <span id="chartMeta"></span>
+              <p class="chart-live" id="chartLive" hidden></p>
+            </div>
+            <div class="seg" id="windowSeg" role="group" aria-label="显示范围">
+              <button type="button" data-window="full" class="is-active">全程</button>
+              <button type="button" data-window="100">100</button>
+              <button type="button" data-window="50">50</button>
+              <button type="button" data-window="20">20</button>
+              <button type="button" data-window="10">10 km</button>
+            </div>
+            <button class="icon-btn bare chart-full-btn" id="chartFullBtn" type="button" aria-pressed="false" aria-label="曲线全屏">
+              <svg class="icon full-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5v-5h5M19.5 9.5v-5h-5M4.5 14.5v5h5M19.5 14.5v5h-5" /></svg>
+              <svg class="icon full-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4.5v5h-5M14.5 4.5v5h5M9.5 19.5v-5h-5M14.5 19.5v-5h5" /></svg>
+            </button>
+          </div>
+          <div class="chart-wrap" id="chartWrap">
+            <canvas id="chart" role="img" aria-label="路线高程曲线"></canvas>
+            <div class="chart-empty" id="chartEmpty">选好路线后，这里显示全程海拔走势</div>
+            <div class="scrub" id="scrubTip" hidden>
+              <span id="scrubText"></span>
+              <button class="btn small" id="scrubSetBtn" type="button" hidden>设为当前位置</button>
+            </div>
+            <div class="scrub-map" id="scrubMap" hidden>
+              <img class="option-map-base" id="scrubMapBase" alt="" hidden />
+              <canvas class="option-map-route" id="scrubMapRoute"></canvas>
+              <span class="option-map-note" id="scrubMapNote" hidden></span>
+            </div>
+          </div>
+          <div class="ahead-row" id="aheadRow"></div>
+        </section>
+      </main>
+
+      <!-- 路线规划：左边一块面板（填起终点，或者挑路线方案），右边是列表或方案预览 -->
+      <section class="sheet" id="planner" hidden aria-label="路线规划" data-mode="form">
+        <div class="planner-body">
+          <div class="pane planner-pane">
+            <header class="pane-head">
+              <button class="icon-btn bare" id="optionBack" type="button" aria-label="返回修改起终点" hidden>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg>
+              </button>
+              <div class="pane-title">
+                <h2 id="plannerTitle">选择路线</h2>
+                <p class="sheet-tip" id="plannerTip">建议停车时操作</p>
+              </div>
+              <button class="icon-btn bare phone-only" id="plannerSettingsBtn" type="button" aria-label="设置">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l7.97 4.6v9.2L12 21.2l-7.97-4.6V7.4z" /><circle cx="12" cy="12" r="3.2" /></svg>
+              </button>
+              <button class="icon-btn bare" id="plannerClose" type="button" aria-label="关闭">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+            </header>
+
+            <form class="planner-form" id="plannerForm" autocomplete="off">
+              <div class="field" data-field="origin">
+                <div class="field-label">
+                  <label for="originInput">起点</label>
+                  <button class="btn small ghost swap" id="swapBtn" type="button">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4.5v15M8 19.5L4.5 16M16 19.5v-15M16 4.5L19.5 8" /></svg>起终点互换
+                  </button>
+                </div>
+                <div class="field-row">
+                  <input id="originInput" type="text" placeholder="搜索起点" enterkeyhint="search" />
+                  <button class="btn small" id="originHere" type="button">当前位置</button>
+                </div>
+                <p class="field-hint" id="originHint"></p>
+              </div>
+              <div class="field waypoints" data-field="waypoint">
+                <div class="waypoint-list" id="waypointList"></div>
+                <input id="waypointInput" type="text" placeholder="添加途经点（可选）" enterkeyhint="search" aria-label="添加途经点" />
+              </div>
+              <div class="field" data-field="destination">
+                <label for="destInput">终点</label>
+                <div class="field-row">
+                  <input id="destInput" type="text" placeholder="搜索终点" enterkeyhint="search" />
+                </div>
+                <p class="field-hint" id="destHint"></p>
+              </div>
+              <button class="btn primary big" id="generateBtn" type="submit">生成路线</button>
+              <p class="planner-status" id="plannerStatus" aria-live="polite"></p>
+              <div class="link-row">
+                <button class="btn small" id="codeEntryBtn" type="button">输入手机路线码</button>
+                <button class="btn small" id="sendToCarBtn" type="button">发到车机</button>
+              </div>
+              <p class="link-hint" id="linkHint">手机上点“发到车机”，车上点“输入手机路线码”。</p>
+            </form>
+            <button class="btn typing-done" id="typingDone" type="button">完成</button>
+
+            <div class="route-pane" id="routePane" hidden>
+              <div class="route-list" id="routeList"></div>
+              <div class="route-actions">
+                <button class="btn primary" id="optionConfirm" type="button">开始使用</button>
+                <button class="btn" id="optionEdit" type="button">修改起终点</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="planner-side">
+            <div class="pane side-list" id="sideBox">
+              <h3 id="sideTitle">最近路线</h3>
+              <div class="list" id="sideList"></div>
+            </div>
+            <div class="preview" id="routePreview" hidden>
+              <div class="pane preview-map" id="previewMap">
+                <img class="option-map-base" id="previewMapBase" alt="" hidden />
+                <canvas class="option-map-route" id="previewMapRoute"></canvas>
+                <span class="option-map-note" id="previewMapNote" hidden></span>
+              </div>
+              <div class="pane preview-chart">
+                <div class="preview-chart-head">
+                  <b>高程走势</b>
+                  <span id="previewMeta"></span>
+                </div>
+                <div class="preview-chart-body">
+                  <canvas id="previewChart" role="img" aria-label="所选方案的高程走势"></canvas>
+                  <span class="preview-axis top" id="previewMax"></span>
+                  <span class="preview-axis bottom" id="previewMin"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 设置：一块面板，左边菜单、右边内容 -->
+      <section class="sheet" id="settings" hidden aria-label="设置">
+        <div class="settings-body">
+          <div class="pane settings-pane">
+            <nav class="settings-menu" id="settingsMenu" aria-label="设置分类">
+              <h2>设置</h2>
+              <button type="button" data-settings-tab="general" class="is-active">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="15" cy="17" r="2" /></svg>常用
+              </button>
+              <button type="button" data-settings-tab="trips">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9.5M5 9.5c2.5-2 4.5 1.5 7 0s4.5-2 7 0V17c-2.5-2-4.5 1.5-7 0s-4.5-2-7 0" /></svg>行程记录
+              </button>
+              <button type="button" data-settings-tab="log">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6z" /><path d="M9 11h6M9 14.5h6M9 18h3.5" /></svg>行车日志
+              </button>
+              <button type="button" data-settings-tab="diag">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12.5h4l2.5-6.5 4 12 2.5-5.5H21" /></svg>车机诊断
+              </button>
+              <button type="button" data-settings-tab="data">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="3" /><path d="M5 6.5v11c0 1.7 3.1 3 7 3s7-1.3 7-3v-11" /><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" /></svg>本机数据
+              </button>
+            </nav>
+
+            <div class="settings-content">
+              <button class="icon-btn bare settings-close" id="settingsClose" type="button" aria-label="关闭">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+
+              <section class="settings-page" data-settings-pane="general">
+                <h3 class="car-only">播报</h3>
+                <div class="setting toggle car-only">
+                  <button class="switch" id="voiceSwitch" type="button" role="switch" aria-checked="true" aria-labelledby="voiceSwitchLabel"><i></i></button>
+                  <div><b id="voiceSwitchLabel">提示音</b><span>接近长坡和进入长坡时各响一声</span></div>
+                </div>
+                <div class="rule car-only"></div>
+                <h3>显示</h3>
+                <div class="setting stack">
+                  <b>界面明暗</b>
+                  <div class="seg wide" id="themeSeg">
+                    <button type="button" data-value="dark">深色</button><button type="button" data-value="light">浅色</button><button type="button" data-value="auto">自动</button>
+                  </div>
+                  <span>自动：跟随系统深色模式，天黑后也切深色</span>
+                </div>
+                <div class="setting stack">
+                  <b>底部留白</b>
+                  <div class="seg wide" id="insetSeg">
+                    <button type="button" data-value="none">不留</button><button type="button" data-value="small">少许</button><button type="button" data-value="large">较多</button>
+                  </div>
+                  <span id="insetHint"></span>
+                  <button class="btn small" id="insetCalBtn" type="button">校准</button>
+                </div>
+                <div class="rule car-only"></div>
+                <h3 class="car-only">偏航</h3>
+                <div class="setting stack car-only">
+                  <b>偏航后</b>
+                  <div class="seg wide" id="replanSeg"><button type="button" data-value="alert">仅提醒</button><button type="button" data-value="replan">提醒并重新规划</button></div>
+                  <span>偏离约 10 秒先响提示音提醒；选“重新规划”时，约 20 秒后按当前位置重新算路</span>
+                </div>
+                <div class="rule"></div>
+                <h3>设备</h3>
+                <div class="setting stack">
+                  <b>这台设备是</b>
+                  <div class="seg wide" id="deviceSeg">
+                    <button type="button" data-value="auto">自动</button><button type="button" data-value="car">车机</button><button type="button" data-value="phone">手机</button>
+                  </div>
+                  <span id="deviceHint"></span>
+                </div>
+              </section>
+
+              <section class="settings-page" data-settings-pane="trips" hidden>
+                <h3>行程记录</h3>
+                <div class="list trip-list" id="tripList"></div>
+              </section>
+
+              <section class="settings-page" data-settings-pane="log" hidden>
+                <h3>行车日志</h3>
+                <div class="setting">
+                  <div><b>上传给开发者</b><span id="logCount"></span></div>
+                  <div class="setting-actions">
+                    <button class="btn small" id="logUploadBtn" type="button">上传</button>
+                    <button class="btn small danger" id="logClearBtn" type="button">清空</button>
+                  </div>
+                </div>
+                <div class="log-panel" id="logPanel">
+                  <p class="log-ticket" id="logTicket" hidden></p>
+                  <div class="log-list" id="logList"></div>
+                </div>
+              </section>
+
+              <section class="settings-page" data-settings-pane="diag" hidden>
+                <h3>车机诊断</h3>
+                <div class="setting">
+                  <div><b>测试</b><span>到车上先点这两个</span></div>
+                  <div class="setting-actions">
+                    <button class="btn small" id="testGeoBtn" type="button">测试定位</button>
+                    <button class="btn small" id="testVoiceBtn" type="button">测试提示音</button>
+                  </div>
+                </div>
+                <dl class="diag" id="diagList"></dl>
+              </section>
+
+              <section class="settings-page" data-settings-pane="data" hidden>
+                <h3>本机数据</h3>
+                <div class="setting">
+                  <div><b>清除路线数据</b><span>最近路线和当前路线只存在这台车机</span></div>
+                  <div class="setting-actions"><button class="btn small danger" id="clearDataBtn" type="button">清除</button></div>
+                </div>
+                <div class="rule"></div>
+                <h3>版本</h3>
+                <div class="setting">
+                  <div><b id="versionText">当前版本</b><span>有新版本时会自动提示，也可以手动检查</span></div>
+                  <div class="setting-actions"><button class="btn small" id="updateCheckBtn" type="button">检查更新</button></div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 校准底部留白：最底下一摞带编号的横条，问能看到的最小编号 -->
+      <div class="inset-cal" id="insetCal" hidden>
+        <div class="inset-cal-card">
+          <h2>校准底部留白</h2>
+          <p>看屏幕最下面那一摞横条，每条上都写着编号，最底下一条是 0。<b>你能完整看到的最小的编号是几？</b>点下面对应的数字。能看到 0 就点 0。</p>
+          <div class="inset-cal-keys" id="insetCalKeys"></div>
+          <button class="btn small ghost" id="insetCalCancel" type="button">取消</button>
+        </div>
+        <div class="inset-cal-bands" id="insetCalBands"></div>
+      </div>
+
+      <!-- 弹窗：样子照蔚来车机的系统弹窗。左边灰色的取消，右边强调色的确认 -->
+      <div class="dialog-mask" id="dialog" hidden>
+        <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+          <h2 id="dialogTitle"></h2>
+          <div class="dialog-body" id="dialogBody"></div>
+          <div class="dialog-actions">
+            <button class="btn" id="dialogCancel" type="button">取消</button>
+            <button class="btn primary" id="dialogOk" type="button">确定</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast" hidden></div>
+    </div>
+
+    <script>
+      // 页面和接口同域部署时留空；分开部署时填接口地址（需要服务端允许跨域）。
+      window.CAR_CONFIG = { API_BASE_URL: "" };
+    </script>
+    <script src="./core.js?v=0.17.2"></script>
+    <script src="./car.js?v=0.17.2"></script>
+  </body>
+</html>

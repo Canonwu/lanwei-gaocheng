@@ -1,0 +1,7 @@
+# SITE_ADDRESS 写在 .env 里：
+#   域名（比如 gc.example.com）：Caddy 自动申请 HTTPS 证书。域名要先解析到这台服务器，80 和 443 端口要开着。
+#   http://服务器IP 或 :80：只用 HTTP。能用，但浏览器只在 HTTPS 下给网页定位，车机会改成按时间估算位置。
+{$SITE_ADDRESS} {
+	encode gzip
+	reverse_proxy app:8000
+}

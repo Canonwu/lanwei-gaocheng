@@ -1,0 +1,2841 @@
+/*
+ * 览蔚高程 · 车机版
+ *
+ * 视觉风格照蔚来雪松（Cedar）车机系统做，色值和组件样式记在 docs/设计规范.md：
+ *   - 中性的黑 / 深灰（深色）和偏冷的浅灰白（浅色），强调色是青色；
+ *   - 面板不描边，靠明暗层次区分，大圆角；
+ *   - 文字用常规和中等字重，不用粗体。
+ *
+ * 整个界面按 rem 排版，rem 跟着视口等比缩放：
+ * 16:9 屏幕上相当于一张 62.5rem × 35rem 的固定画布，
+ * 所以不管车机浏览器报告的是 1280、1920 还是 2560 宽，比例都一样。
+ */
+
+:root {
+  /* 底色和层次：页面 < 面板 < 面板里的小块 < 控件 < 选中的控件 */
+  --bg: #08090b;
+  --bg-2: #101114;
+  --panel: #15171a;
+  --panel-side: #111214;
+  --panel-2: #1e2024;
+  --control: #26282d;
+  --control-on: #3c3f45;
+  --menu-on: #26282d;
+  --menu-on-ink: #f1f2f4;
+  --switch-off: #3c3f45;
+  --line: rgba(255, 255, 255, 0.08);
+
+  --text: #f1f2f4;
+  --muted: #8e929a;
+
+  /* 强调色（主按钮、选中、开关）和它上面的字 */
+  --accent: #58c0ce;
+  --accent-ink: #06181c;
+  --accent-soft: rgba(88, 192, 206, 0.14);
+
+  /* 语义色：上坡 / 下坡 / 危险 / 正常 */
+  --up: #ffa53d;
+  --up-soft: rgba(255, 165, 61, 0.15);
+  --down: #3fd08c;
+  --down-soft: rgba(63, 208, 140, 0.15);
+  --red: #ff5a52;
+  --red-soft: rgba(255, 90, 82, 0.15);
+  --ok: #4cc38a;
+
+  --shadow: none;
+  --raise: none;
+
+  --chart-grid: rgba(255, 255, 255, 0.08);
+  --chart-fill-top: rgba(88, 192, 206, 0.3);
+  --chart-fill-bottom: rgba(88, 192, 206, 0.02);
+  --chart-passed: rgba(8, 9, 11, 0.6);
+
+  --r-panel: 1.4rem;
+  --r-card: 0.9rem;
+  --r-ctl: 0.75rem;
+
+  /* 页面实际能用的高度的百分之一。脚本会按车机真正看得见的区域改写它（见 car.js 的 applyViewport） */
+  --vh: 1vh;
+  --typing-h: 50vh;
+}
+
+[data-theme="light"] {
+  --bg: #e4e6ee;
+  --bg-2: #d9dce6;
+  --panel: #f0f1f6;
+  --panel-side: #e6e8f0;
+  --panel-2: #e2e4ed;
+  --control: #d9dce7;
+  --control-on: #ffffff;
+  --menu-on: #ffffff;
+  --menu-on-ink: #1493b0;
+  --switch-off: #646a85;
+  --line: rgba(24, 28, 44, 0.09);
+
+  --text: #1c1f28;
+  --muted: #6f7487;
+
+  --accent: #1493b0;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(20, 147, 176, 0.12);
+
+  --up: #cf7400;
+  --up-soft: rgba(207, 116, 0, 0.13);
+  --down: #14995a;
+  --down-soft: rgba(20, 153, 90, 0.13);
+  --red: #d4372e;
+  --red-soft: rgba(212, 55, 46, 0.11);
+  --ok: #1d9a5f;
+
+  --shadow: 0 0.4rem 1.6rem rgba(40, 46, 70, 0.1);
+  --raise: 0 0.1rem 0.35rem rgba(40, 46, 70, 0.16);
+
+  --chart-grid: rgba(24, 28, 44, 0.09);
+  --chart-fill-top: rgba(20, 147, 176, 0.26);
+  --chart-fill-bottom: rgba(20, 147, 176, 0.02);
+  --chart-passed: rgba(240, 241, 246, 0.7);
+}
+
+html {
+  font-size: 1.6vw;
+  font-size: min(1.6vw, calc(var(--vh) * 2.85));
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow: hidden;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+b,
+h2,
+h3 {
+  font-weight: 500;
+}
+
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.app {
+  position: relative;
+  height: 100vh;
+  height: calc(var(--vh) * 100);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.label {
+  display: block;
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+/* 线条图标：都是自己画的，颜色跟着文字走 */
+.icon {
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 面板：不描边，大圆角 */
+.pane {
+  min-height: 0;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+/* ---------- 顶栏 ---------- */
+
+.topbar {
+  flex: none;
+  height: 3.7rem;
+  display: flex;
+  align-items: center;
+  padding: 0 0.9rem;
+}
+
+.topbar > * + * {
+  margin-left: 0.6rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  font-weight: 500;
+  font-size: 1.05rem;
+  white-space: nowrap;
+}
+
+.brand img {
+  display: block;
+  width: 2.2rem;
+  height: 2.2rem;
+  margin-right: 0.45rem;
+}
+
+/* 样子照蔚来地图左上角的搜索框 */
+.route-title {
+  flex: 1;
+  min-width: 0;
+  height: 2.8rem;
+  display: flex;
+  align-items: center;
+  padding: 0 1rem;
+  text-align: left;
+  border-radius: 1rem;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.route-title .icon {
+  margin-right: 0.6rem;
+  color: var(--muted);
+}
+
+.route-title-label {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-right: 0.7rem;
+  white-space: nowrap;
+}
+
+.route-title-text {
+  font-size: 1.1rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  height: 2.3rem;
+  padding: 0 0.85rem;
+  border-radius: 1.15rem;
+  background: var(--panel);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.chip i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  margin-right: 0.45rem;
+  background: var(--muted);
+}
+
+.chip[data-state="trusted"] i {
+  background: var(--accent);
+}
+
+.chip[data-state="estimate"] i,
+.chip[data-state="waiting"] i,
+.chip[data-state="weak"] i {
+  background: var(--up);
+}
+
+.chip[data-state="off"] i {
+  background: var(--red);
+}
+
+.chip.net {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.chip.net i {
+  background: var(--red);
+}
+
+.chip[hidden] {
+  display: none;
+}
+
+.clock {
+  padding: 0 0.3rem;
+  font-size: 1.15rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.icon-btn {
+  flex: none;
+  width: 2.8rem;
+  height: 2.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.9rem;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.icon-btn.bare {
+  background: transparent;
+  box-shadow: none;
+}
+
+.icon-btn:active,
+.route-title:active {
+  background: var(--control);
+}
+
+#voiceBtn[aria-pressed="true"] .voice-off,
+#voiceBtn[aria-pressed="false"] .voice-on {
+  display: none;
+}
+
+#voiceBtn[aria-pressed="false"] {
+  color: var(--muted);
+}
+
+/* ---------- 主画面 ---------- */
+
+.drive {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 24rem minmax(0, 1fr);
+  grid-gap: 0.8rem;
+  padding: 0.1rem 0.9rem 0.9rem;
+}
+
+.instrument {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1rem 1rem 0.7rem;
+  overflow: hidden;
+}
+
+.instrument > * + * {
+  margin-top: 0.5rem;
+}
+
+.elev-row {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+}
+
+.elev {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.elev-value {
+  display: flex;
+  align-items: baseline;
+  margin-top: 0.2rem;
+  font-weight: 500;
+  font-size: 5.8rem;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 四位数海拔（1000 m 以上）字号收一档，避免挤到右侧小格 */
+.elev-value.is-wide {
+  font-size: 4.7rem;
+}
+
+.elev-value small {
+  font-size: 1.4rem;
+  font-weight: 400;
+  margin-left: 0.4rem;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.elev-value.is-estimated span::before {
+  content: "≈";
+  font-size: 2.6rem;
+  color: var(--muted);
+  margin-right: 0.15rem;
+}
+
+.minis {
+  flex: none;
+  width: 6.8rem;
+  margin-left: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.minis .mini + .mini {
+  margin-top: 0.5rem;
+}
+
+.mini,
+.stat {
+  padding: 0.4rem 0.8rem;
+  border-radius: var(--r-card);
+  background: var(--panel-2);
+  min-width: 0;
+}
+
+.mini {
+  padding: 0.35rem 0.75rem;
+}
+
+.mini b,
+.stat b {
+  display: block;
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mini.is-climb b {
+  color: var(--up);
+}
+
+.mini.is-descent b {
+  color: var(--down);
+}
+
+/* 提示卡：用淡淡的底色区分上坡、下坡、正常、偏航，不用色条 */
+.alert {
+  flex: none;
+  min-height: 4.9rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--r-card);
+  background: var(--panel-2);
+}
+
+.alert[data-level="climb"] {
+  background: var(--up-soft);
+}
+
+.alert[data-level="descent"] {
+  background: var(--down-soft);
+}
+
+.alert[data-level="steady"],
+.alert[data-level="arrived"] {
+  background: var(--accent-soft);
+}
+
+.alert[data-level="off"],
+.alert[data-level="hard"] {
+  background: var(--red-soft);
+}
+
+.alert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.alert-head b {
+  font-size: 1.3rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.alert[data-level="climb"] .alert-head b {
+  color: var(--up);
+}
+
+.alert[data-level="descent"] .alert-head b {
+  color: var(--down);
+}
+
+.alert[data-level="off"] .alert-head b,
+.alert[data-level="hard"] .alert-head b {
+  color: var(--red);
+}
+
+.alert[data-level="hard"] .badge {
+  background: var(--red);
+  color: #fff;
+}
+
+.badge {
+  flex: none;
+  margin-left: 0.5rem;
+  padding: 0.15rem 0.65rem;
+  border-radius: 1rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--control);
+}
+
+.alert[data-level="climb"] .badge {
+  background: var(--up);
+  color: #241400;
+}
+
+.alert[data-level="descent"] .badge {
+  background: var(--down);
+  color: #04200f;
+}
+
+[data-theme="light"] .alert[data-level="climb"] .badge,
+[data-theme="light"] .alert[data-level="descent"] .badge {
+  color: #fff;
+}
+
+.alert p {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.stats {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-gap: 0.5rem;
+}
+
+/* 下一个途经点：一行，左边名字（太长时截断，途经点名字是允许截断的例外），右边距离和到达时间 */
+.next-stop {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.35rem 0.8rem;
+  border-radius: var(--r-card);
+  background: var(--panel-2);
+  font-size: 0.92rem;
+}
+
+.next-stop-no {
+  flex: none;
+  margin-right: 0.5rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* 多了这一行，左栏高度就紧了：最下面那行状态说明让出来（竖屏高度够，照常显示） */
+.instrument.has-stop .note {
+  display: none;
+}
+
+.next-stop-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 0.6rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.next-stop b {
+  flex: none;
+  font-size: 1.02rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.progress {
+  flex: none;
+  height: 0.35rem;
+  border-radius: 0.2rem;
+  background: var(--control);
+  overflow: hidden;
+}
+
+.progress div {
+  height: 100%;
+  width: 0;
+  border-radius: 0.2rem;
+  background: var(--accent);
+}
+
+.actions {
+  flex: none;
+  display: flex;
+}
+
+.actions > * + * {
+  margin-left: 0.5rem;
+}
+
+/* ---------- 按钮 ---------- */
+/* 主按钮是青底深字，其余按钮是深灰底，都不描边 */
+
+.btn {
+  height: 3.5rem;
+  padding: 0 1rem;
+  border-radius: var(--r-card);
+  background: var(--control);
+  font-size: 1.1rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.btn:active {
+  transform: scale(0.98);
+  opacity: 0.85;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+}
+
+.btn.primary {
+  flex: 1;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn.primary.is-stop {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.btn.ghost {
+  background: transparent;
+}
+
+.btn.small {
+  height: 2.8rem;
+  padding: 0 0.95rem;
+  font-size: 0.95rem;
+  border-radius: var(--r-ctl);
+}
+
+.btn.big {
+  height: 3.9rem;
+  font-size: 1.25rem;
+}
+
+.btn.danger {
+  color: var(--red);
+}
+
+.note {
+  flex: none;
+  min-height: 1.2rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 分段选择条 ---------- */
+/* 深灰的槽，选中的那一格稍亮（浅色主题下是白色并微微浮起） */
+
+.seg {
+  flex: none;
+  display: flex;
+  padding: 0.2rem;
+  border-radius: var(--r-ctl);
+  background: var(--control);
+}
+
+.seg button {
+  height: 2.5rem;
+  min-width: 3.4rem;
+  padding: 0 0.85rem;
+  border-radius: 0.6rem;
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.seg button.is-active {
+  background: var(--control-on);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: var(--raise);
+}
+
+.seg.wide {
+  display: flex;
+  width: 100%;
+}
+
+.seg.wide button {
+  flex: 1 1 0;
+  height: 2.9rem;
+  font-size: 1.05rem;
+}
+
+/* ---------- 开关 ---------- */
+
+.switch {
+  flex: none;
+  position: relative;
+  width: 3.4rem;
+  height: 1.9rem;
+  border-radius: 0.95rem;
+  background: var(--switch-off);
+  transition: background 0.15s;
+}
+
+.switch i {
+  position: absolute;
+  left: 0.2rem;
+  top: 0.2rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.15s;
+}
+
+.switch[aria-checked="true"] {
+  background: var(--accent);
+}
+
+.switch[aria-checked="true"] i {
+  transform: translateX(1.5rem);
+}
+
+/* ---------- 高程图 ---------- */
+
+.chart-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 0.9rem 1rem 0.8rem;
+}
+
+.chart-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chart-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.chart-title h2 {
+  font-size: 1.25rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.chart-title span {
+  margin-left: 0.8rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+/* 全屏时顶替仪表的一行数 */
+.chart-live {
+  margin-left: 0.9rem;
+  font-size: 1.15rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  overflow-wrap: anywhere;
+}
+
+.chart-live[data-level="climb"] {
+  color: var(--up);
+}
+
+.chart-live[data-level="descent"] {
+  color: var(--down);
+}
+
+.chart-live[data-level="off"],
+.chart-live[data-level="hard"] {
+  color: var(--red);
+}
+
+.chart-full-btn {
+  margin-left: 0.4rem;
+  color: var(--muted);
+}
+
+.chart-full-btn[aria-pressed="false"] .full-off,
+.chart-full-btn[aria-pressed="true"] .full-on {
+  display: none;
+}
+
+/* 曲线全屏：仪表收起，曲线面板占满 */
+.drive.is-chart-full {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.drive.is-chart-full .instrument {
+  display: none;
+}
+
+.drive.is-chart-full .chart-title span {
+  display: none;
+}
+
+/* 全屏时标题那一行字要完整：一行放不下就让范围选择换到下一行 */
+.drive.is-chart-full .chart-head {
+  flex-wrap: wrap;
+  gap: 0.5rem 0.8rem;
+}
+
+.drive.is-chart-full .chart-title {
+  flex: 1 1 26rem;
+}
+
+.drive.is-chart-full .chart-head .seg {
+  flex: 1 1 auto;
+  max-width: 24rem;
+}
+
+.drive.is-chart-full .chart-head .seg button {
+  flex: 1 1 auto;
+}
+
+.chart-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 0.5rem;
+}
+
+.chart-wrap canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.chart-empty {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 1.1rem;
+  pointer-events: none;
+}
+
+.scrub {
+  position: absolute;
+  top: 0.4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  padding: 0.4rem 0.5rem 0.4rem 0.9rem;
+  border-radius: var(--r-card);
+  background: var(--control);
+  box-shadow: 0 0.4rem 1.4rem rgba(0, 0, 0, 0.28);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.scrub .btn {
+  margin-left: 0.7rem;
+  background: var(--control-on);
+}
+
+/* 按住曲线时弹出的地图：放在手指的另一侧，松手就收起 */
+.scrub-map {
+  position: absolute;
+  top: 4.5rem;
+  right: 0.4rem;
+  width: 46%;
+  max-width: 19rem;
+  aspect-ratio: 3 / 2;
+  border-radius: var(--r-card);
+  overflow: hidden;
+  background: var(--bg-2);
+  box-shadow: 0 0.5rem 1.8rem rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.scrub-map.is-left {
+  right: auto;
+  left: 3.6rem;
+}
+
+.ahead-row {
+  flex: none;
+  min-height: 4.3rem;
+  margin-top: 0.6rem;
+  display: flex;
+}
+
+.ahead-row > * + * {
+  margin-left: 0.6rem;
+}
+
+.ahead {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0.5rem 0.8rem;
+  border-radius: var(--r-card);
+  background: var(--panel-2);
+}
+
+.ahead b {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ahead b .up {
+  color: var(--up);
+}
+
+.ahead b .down {
+  color: var(--down);
+}
+
+.ahead.segment {
+  flex: 1.2 1 0;
+}
+
+.ahead.segment[data-type="climb"] {
+  background: var(--up-soft);
+}
+
+.ahead.segment[data-type="descent"] {
+  background: var(--down-soft);
+}
+
+.ahead.segment[data-type="hard"] {
+  background: var(--red-soft);
+}
+
+/* ---------- 弹层 ---------- */
+
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.planner-body,
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0.9rem;
+}
+
+.planner-body {
+  display: grid;
+  grid-template-columns: 24rem minmax(0, 1fr);
+  grid-gap: 0.8rem;
+}
+
+/* 面板顶上一行：返回、标题、关闭 */
+.pane-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 3.2rem;
+  margin: 0 -0.4rem 0.5rem;
+}
+
+.pane-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.4rem;
+}
+
+.pane-title h2 {
+  font-size: 1.2rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheet-tip {
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.sheet-tip.is-warn {
+  color: var(--up);
+}
+
+/* ---------- 路线规划：填起终点 ---------- */
+
+.planner-pane {
+  display: flex;
+  flex-direction: column;
+  padding: 0.7rem 1rem 1rem;
+}
+
+.planner-form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.planner-form > * {
+  flex: none;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.field-row {
+  display: flex;
+}
+
+.field-row .btn {
+  flex: none;
+  margin-left: 0.5rem;
+  height: 3.4rem;
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 3.4rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--control);
+  font-size: 1.15rem;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.field input:focus {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.field input::placeholder {
+  color: var(--muted);
+}
+
+.field-hint {
+  min-height: 1.4rem;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.field-hint.is-set {
+  color: var(--accent);
+}
+
+.field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.35rem;
+}
+
+.field-label label {
+  margin-bottom: 0;
+}
+
+.field-label .swap {
+  display: flex;
+  align-items: center;
+  height: 2rem;
+  padding: 0 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.field-label .swap .icon {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-right: 0.3rem;
+}
+
+/* 途经点 */
+
+.field.waypoints {
+  margin-bottom: 0.55rem;
+}
+
+.field.waypoints input {
+  height: 2.8rem;
+  font-size: 1rem;
+  background: var(--panel-2);
+}
+
+.waypoint {
+  display: flex;
+  align-items: center;
+  height: 2.7rem;
+  margin-bottom: 0.35rem;
+  padding: 0 0.35rem 0 0.6rem;
+  border-radius: var(--r-ctl);
+  background: var(--control);
+}
+
+.waypoint-no {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  line-height: 1.5rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.waypoint b {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.waypoint-btn {
+  flex: none;
+  width: 2.3rem;
+  height: 2.1rem;
+  margin-left: 0.25rem;
+  border-radius: 0.55rem;
+  background: var(--control-on);
+  color: var(--text);
+  font-size: 1.05rem;
+}
+
+.waypoint-btn:disabled {
+  opacity: 0.3;
+}
+
+.planner-form .btn.big {
+  flex: none;
+  margin-top: 0.5rem;
+}
+
+.planner-status {
+  margin-top: 0.7rem;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.planner-status.is-error {
+  color: var(--red);
+}
+
+/* 手机 → 车机 路线码 */
+
+.link-row {
+  flex: none;
+  display: flex;
+  margin-top: 0.8rem;
+}
+
+.link-row .btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.link-row .btn + .btn {
+  margin-left: 0.5rem;
+}
+
+.link-hint {
+  flex: none;
+  margin-top: 0.45rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+/* 右边：最近路线 / 搜索结果 / 路线码 */
+
+.planner-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 1rem;
+}
+
+.side-list h3 {
+  flex: none;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--muted);
+  margin: 0 0.2rem 0.6rem;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.list > * + * {
+  margin-top: 0.5rem;
+}
+
+.list-empty {
+  padding: 2rem 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* 常用地点：家、公司和其他几个，排成一排卡片 */
+.places {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  grid-gap: 0.5rem;
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.place-card {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 3.8rem;
+  border-radius: var(--r-card);
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.place-card.is-picking {
+  background: var(--accent-soft);
+}
+
+.place-main {
+  flex: 1;
+  min-width: 0;
+  padding: 0.6rem 0.4rem 0.6rem 0.9rem;
+  text-align: left;
+}
+
+.place-main:active,
+.place-act:active {
+  background: var(--control);
+}
+
+.place-main b {
+  display: block;
+  font-size: 1.08rem;
+  overflow-wrap: anywhere;
+}
+
+.place-main span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.place-card.is-empty .place-main b {
+  color: var(--muted);
+}
+
+.place-card.is-picking .place-main b,
+.place-card.is-picking .place-main span {
+  color: var(--accent);
+}
+
+.place-act {
+  flex: none;
+  width: 2.8rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.item {
+  display: block;
+  width: 100%;
+  min-height: 3.8rem;
+  padding: 0.65rem 1rem;
+  text-align: left;
+  border-radius: var(--r-card);
+  background: var(--panel-2);
+}
+
+.item:active {
+  background: var(--control);
+}
+
+.item b {
+  display: block;
+  font-size: 1.12rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.item span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.keypad-view,
+.code-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.code-slots {
+  display: flex;
+}
+
+.code-slots span {
+  width: 3rem;
+  height: 3.8rem;
+  margin: 0 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-ctl);
+  background: var(--control);
+  font-size: 2.1rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.code-slots span.is-filled {
+  background: var(--control-on);
+}
+
+.code-slots span:nth-child(3) {
+  margin-right: 0.9rem;
+}
+
+.keypad-message {
+  min-height: 1.5rem;
+  margin: 0.5rem 0;
+  color: var(--muted);
+  font-size: 1rem;
+  text-align: center;
+}
+
+.keypad-message.is-error {
+  color: var(--red);
+}
+
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 6.6rem);
+  grid-gap: 0.5rem;
+}
+
+.keypad button {
+  height: 4.1rem;
+  border-radius: var(--r-card);
+  background: var(--control);
+  font-size: 1.8rem;
+  font-weight: 400;
+}
+
+.keypad button.is-action {
+  font-size: 1.05rem;
+  color: var(--muted);
+}
+
+.keypad button:active {
+  background: var(--control-on);
+}
+
+.code-view .code-slots span {
+  width: 3.6rem;
+  height: 4.8rem;
+  font-size: 2.9rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.code-view p {
+  margin-top: 1rem;
+  max-width: 26rem;
+  color: var(--muted);
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+.code-view p b {
+  color: var(--text);
+}
+
+/* ---------- 路线规划：挑方案 ---------- */
+/* 版式照蔚来导航的路线规划页：左边竖排方案，用时大字，选中的用强调色；底下两个按钮 */
+
+.route-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.route-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -0.4rem;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.route-row {
+  display: block;
+  width: 100%;
+  padding: 0.75rem 0.9rem 0.8rem;
+  text-align: left;
+  border-radius: 1rem;
+}
+
+.route-row + .route-row {
+  margin-top: 0.3rem;
+}
+
+.route-row.is-selected {
+  background: var(--panel-2);
+}
+
+.route-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+
+.option-swatch {
+  flex: none;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+}
+
+.route-row-name {
+  flex: none;
+  margin-right: 0.5rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+
+.tag {
+  flex: none;
+  margin: 0.1rem 0.3rem 0.1rem 0;
+  padding: 0.05rem 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--control);
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.route-row-time {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 1.75rem;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.route-row-meta {
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 每一项不拆开，放不下时整项换行 */
+.route-row-meta span {
+  display: inline-block;
+  margin-right: 0.6rem;
+  white-space: nowrap;
+}
+
+.route-row-note {
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.route-row.is-selected .route-row-name,
+.route-row.is-selected .route-row-time,
+.route-row.is-selected .route-row-meta {
+  color: var(--accent);
+}
+
+.route-row-note.is-high {
+  color: var(--up);
+}
+
+.route-row.is-selected .tag {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.route-actions {
+  flex: none;
+  display: flex;
+  margin-top: 0.7rem;
+}
+
+.route-actions .btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.route-actions .btn + .btn {
+  margin-left: 0.6rem;
+}
+
+/* 右边：大地图 + 选中方案的高程走势 */
+
+.preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.preview-map {
+  position: relative;
+  flex: 1.5 1 0;
+  overflow: hidden;
+  background: var(--bg-2);
+}
+
+.option-map-base {
+  position: absolute;
+  max-width: none;
+  transform-origin: 50% 50%;
+}
+
+.option-map-route {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.option-map-base[hidden] {
+  display: none;
+}
+
+/* 夜间把浅色底图反相压暗，免得晚上刺眼；路线是画在上面的，颜色不受影响 */
+[data-theme="dark"] .option-map-base {
+  filter: invert(0.94) hue-rotate(180deg) saturate(0.14) brightness(0.7) contrast(0.98);
+}
+
+.option-map-note {
+  position: absolute;
+  right: 0.7rem;
+  bottom: 0.6rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 0.5rem;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.option-map-note[hidden] {
+  display: none;
+}
+
+.preview-chart {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 0.8rem;
+  padding: 0.8rem 1rem 0.9rem;
+}
+
+.preview-chart-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+}
+
+.preview-chart-head b {
+  font-size: 1.05rem;
+  white-space: nowrap;
+}
+
+.preview-chart-head span {
+  margin-left: 0.8rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.preview-chart-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 0.4rem;
+}
+
+.preview-chart-body canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.preview-axis {
+  position: absolute;
+  left: 0;
+  padding: 0.05rem 0.45rem;
+  border-radius: 0.4rem;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-axis.top {
+  top: 0;
+}
+
+.preview-axis.bottom {
+  bottom: 0;
+}
+
+.preview-axis:empty {
+  display: none;
+}
+
+/* 点了输入框以后，键盘换到左边，离驾驶位近（只在横屏和半屏；竖屏是上下排，不换） */
+.link-btn {
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+}
+
+/* ---------- 设置 ---------- */
+/* 版式照蔚来的设置页：一块面板，左边分类菜单，右边内容 */
+
+.settings-body {
+  display: flex;
+}
+
+.settings-pane {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--panel-side);
+}
+
+.settings-menu {
+  min-height: 0;
+  padding: 1.1rem 0.7rem;
+  overflow-y: auto;
+}
+
+.settings-menu h2 {
+  margin: 0.2rem 0.7rem 0.9rem;
+  font-size: 1.2rem;
+}
+
+.settings-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 3.3rem;
+  padding: 0 0.8rem;
+  border-radius: var(--r-card);
+  font-size: 1.05rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.settings-menu button + button {
+  margin-top: 0.3rem;
+}
+
+.settings-menu button .icon {
+  margin-right: 0.7rem;
+}
+
+.settings-menu button.is-active {
+  background: var(--menu-on);
+  color: var(--menu-on-ink);
+  box-shadow: var(--raise);
+}
+
+.settings-content {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 1.3rem 1.6rem 1.2rem;
+  background: var(--panel);
+}
+
+.settings-close {
+  position: absolute;
+  right: 0.8rem;
+  top: 0.7rem;
+  z-index: 1;
+}
+
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.settings-page > * {
+  flex: none;
+}
+
+.settings-page h3 {
+  margin: 0.2rem 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 400;
+}
+
+.rule {
+  height: 1px;
+  margin: 0.8rem 0 1rem;
+  background: var(--line);
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0;
+}
+
+.setting b {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 400;
+}
+
+.setting span {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+/* 开关在左、文字在右 */
+.setting.toggle {
+  justify-content: flex-start;
+}
+
+.setting.toggle .switch {
+  margin-right: 1rem;
+}
+
+/* 标题、分段条、说明，上下排 */
+.setting.stack {
+  display: block;
+  max-width: 36rem;
+}
+
+.setting.stack .seg {
+  margin: 0.55rem 0 0.5rem;
+}
+
+.setting-actions {
+  flex: none;
+  display: flex;
+  margin-left: 1rem;
+}
+
+.setting-actions > * + * {
+  margin-left: 0.5rem;
+}
+
+.diag {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 0.8rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  grid-gap: 0.45rem 0.8rem;
+  align-content: start;
+  font-size: 0.95rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.diag dt {
+  color: var(--muted);
+}
+
+.diag dd {
+  word-break: break-all;
+  font-variant-numeric: tabular-nums;
+}
+
+.diag dd.ok {
+  color: var(--ok);
+}
+
+.diag dd.bad {
+  color: var(--red);
+}
+
+/* 行车日志 */
+
+.log-panel {
+  margin-top: 0.8rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.log-ticket {
+  margin-bottom: 0.7rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--r-card);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 1.15rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-ticket[hidden] {
+  display: none;
+}
+
+.log-list p {
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.log-list p.is-bad {
+  color: var(--red);
+}
+
+/* ---------- 弹窗 ----------
+ * 样子照蔚来车机的系统弹窗：背后压暗，中间一张大圆角卡片，标题居中，下面一排等宽按钮，
+ * 左边灰色的“取消”，右边强调色（车机里那种青蓝色）的确认。所有需要确认或告知的地方都用它。
+ */
+.dialog-mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.2rem;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="light"] .dialog-mask {
+  background: rgba(30, 34, 48, 0.36);
+}
+
+.dialog-card {
+  width: 27rem;
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 1.6rem 1.6rem 1.4rem;
+  border-radius: 1.6rem;
+  background: var(--panel-2);
+  box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="light"] .dialog-card {
+  background: var(--panel);
+}
+
+.dialog-mask.is-wide .dialog-card {
+  width: 36rem;
+}
+
+.dialog-card h2 {
+  flex: none;
+  font-size: 1.35rem;
+  text-align: center;
+}
+
+.dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 0.7rem;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dialog-body > p {
+  color: var(--muted);
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+.dialog-actions {
+  flex: none;
+  display: flex;
+  margin-top: 1.3rem;
+}
+
+.dialog-actions .btn {
+  flex: 1 1 0;
+  height: 3.4rem;
+  font-size: 1.15rem;
+}
+
+.dialog-actions .btn + .btn {
+  margin-left: 0.7rem;
+}
+
+.dialog-actions .btn[hidden] + .btn {
+  margin-left: 0;
+}
+
+/* 行程复盘 */
+.recap-route {
+  font-size: 1.1rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.recap-when {
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.recap-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.recap-tile {
+  padding: 0.45rem 0.7rem;
+  border-radius: var(--r-card);
+  background: var(--control);
+}
+
+.recap-tile span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.recap-tile b {
+  display: block;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.recap-line {
+  display: block;
+  width: 100%;
+  height: 5rem;
+  margin-top: 0.8rem;
+}
+
+.recap-remark {
+  margin-top: 0.5rem;
+  color: var(--text);
+  font-size: 0.98rem;
+}
+
+.trip-list {
+  flex: 1 1 auto;
+}
+
+/* 校准底部留白：铺满整个窗口（不受留白影响），横条贴着窗口的真正底边 */
+.inset-cal {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  background: var(--bg);
+}
+
+.inset-cal-card {
+  max-width: 34rem;
+  margin: 1.2rem auto 0;
+  padding: 1.2rem 1.4rem;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+}
+
+.inset-cal-card h2 {
+  font-size: 1.25rem;
+}
+
+.inset-cal-card p {
+  margin: 0.5rem 0 0.9rem;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.inset-cal-card p b {
+  color: var(--text);
+}
+
+.inset-cal-keys {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  grid-gap: 0.5rem;
+  margin-bottom: 0.8rem;
+}
+
+.inset-cal-keys .btn {
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.inset-cal-bands {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.cal-band {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.cal-band.is-odd {
+  background: var(--control-on);
+  color: var(--text);
+}
+
+.setting.stack .btn {
+  margin-top: 0.5rem;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 2rem;
+  z-index: 20;
+  transform: translateX(-50%);
+  max-width: 80%;
+  padding: 0.8rem 1.4rem;
+  border-radius: 1rem;
+  background: var(--control-on);
+  box-shadow: 0 0.5rem 1.8rem rgba(0, 0, 0, 0.3);
+  font-size: 1.1rem;
+  text-align: center;
+}
+
+[data-theme="light"] .toast {
+  background: #2a2d36;
+  color: #f1f2f4;
+}
+
+/* ---------- 输入时 ----------
+ * 车机的输入法盖在页面下半部。点进输入框后，整页只留这个输入框和搜索结果，收到屏幕上半部（--typing-h），
+ * 选好地点或点“完成”再恢复。脚本给规划页加 is-typing 和 data-typing（origin / waypoint / destination）。
+ */
+
+.typing-done {
+  display: none;
+}
+
+.sheet.is-typing .planner-body {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  height: var(--typing-h);
+  overflow: hidden;
+}
+
+.sheet.is-typing .planner-pane {
+  flex: none;
+  flex-direction: row;
+  align-items: flex-end;
+  padding: 0.7rem 0.8rem;
+}
+
+.sheet.is-typing .pane-head,
+.sheet.is-typing .planner-form > *,
+.sheet.is-typing .field-hint,
+.sheet.is-typing .field-label .swap {
+  display: none;
+}
+
+.sheet.is-typing[data-typing="origin"] .planner-form > [data-field="origin"],
+.sheet.is-typing[data-typing="waypoint"] .planner-form > [data-field="waypoint"],
+.sheet.is-typing[data-typing="destination"] .planner-form > [data-field="destination"] {
+  display: block;
+  margin-bottom: 0;
+}
+
+.sheet.is-typing .planner-form {
+  flex: 1;
+  display: block;
+  overflow: visible;
+}
+
+.sheet.is-typing .typing-done {
+  flex: none;
+  display: block;
+  height: 3.4rem;
+  margin-left: 0.5rem;
+}
+
+.sheet.is-typing .planner-side {
+  flex: 1;
+  min-height: 0;
+  margin-top: 0.6rem;
+}
+
+.sheet.is-typing .side-list {
+  padding: 0.7rem 0.8rem;
+}
+
+/* 搜索结果横着多排几个，输入法上面能多露出几条 */
+.sheet.is-typing .list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  grid-gap: 0.5rem;
+  align-content: start;
+}
+
+.sheet.is-typing .list > * + * {
+  margin-top: 0;
+}
+
+.sheet.is-typing .places,
+.sheet.is-typing .list-empty {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* ---------- 手机 / 车机各自多出来或收起的东西 ----------
+ * html 上的 data-device 由脚本按设备设置：car 车机、phone 手机、other 其余（两边的功能都有）
+ */
+
+.phone-only {
+  display: none;
+}
+
+[data-device="phone"] .phone-only {
+  display: flex;
+}
+
+[data-device="phone"] .car-only,
+[data-device="phone"] #plannerClose,
+[data-device="phone"] #codeEntryBtn,
+[data-device="car"] #sendToCarBtn {
+  display: none;
+}
+
+/* 手机上“发到车机”是主按钮，“查看方案和高程”是次按钮 */
+[data-device="phone"] #sendToCarBtn {
+  height: 3.9rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 1.25rem;
+}
+
+[data-device="phone"] #generateBtn {
+  height: 3.4rem;
+  background: var(--control);
+  color: var(--text);
+  font-size: 1.1rem;
+}
+
+/* ---------- 半屏 ----------
+ * 蔚来车机可以让浏览器只占屏幕宽度的五分之三左右（另一边是地图），这时网页区域的高度和全屏差不多、
+ * 宽度少了四成，宽高比大约 1.2～1.55。
+ * 全屏时字号跟着宽度走；半屏如果还这样，所有东西都会缩到六成大小，开车时看不清。
+ * 所以半屏改成跟着高度走（和全屏一样大），画布是 35rem 高、44～56rem 宽，再把各页面收窄。
+ */
+
+@media (min-aspect-ratio: 11/10) and (max-aspect-ratio: 8/5) {
+  html {
+    font-size: 2.27vw;
+    font-size: min(2.27vw, calc(var(--vh) * 2.85));
+  }
+
+  .brand span,
+  .route-title-label {
+    display: none;
+  }
+
+  /* 行车页：左边仪表收到 15.5rem，把宽度让给高程曲线。
+     海拔数字单独一行，坡度和车速两小格排在它下面；按钮和小字都收紧一点 */
+  .drive {
+    grid-template-columns: 15.5rem minmax(0, 1fr);
+  }
+
+  .instrument {
+    padding: 0.8rem 0.75rem 0.7rem;
+  }
+
+  .instrument > * + * {
+    margin-top: 0.32rem;
+  }
+
+  .elev-row {
+    flex-direction: column;
+  }
+
+  .elev-value {
+    font-size: 4.6rem;
+  }
+
+  .elev-value.is-wide {
+    font-size: 4.2rem;
+  }
+
+  .elev-value small {
+    font-size: 1.2rem;
+    margin-left: 0.25rem;
+  }
+
+  .minis {
+    flex-direction: row;
+    width: auto;
+    margin: 0.4rem 0 0;
+  }
+
+  .minis .mini {
+    flex: 1 1 0;
+  }
+
+  .minis .mini + .mini {
+    margin-top: 0;
+    margin-left: 0.4rem;
+  }
+
+  .mini b,
+  .stat b {
+    font-size: 1.35rem;
+  }
+
+  .stat {
+    padding: 0.3rem 0.65rem;
+  }
+
+  .alert {
+    min-height: 0;
+    padding: 0.5rem 0.7rem;
+  }
+
+  .alert-head {
+    flex-wrap: wrap;
+  }
+
+  .alert-head b {
+    font-size: 1.1rem;
+  }
+
+  .badge {
+    padding: 0.1rem 0.5rem;
+    font-size: 0.78rem;
+  }
+
+  .alert p {
+    font-size: 0.88rem;
+  }
+
+  /* 四个按钮排成一行：字和留白都收小 */
+  .actions .btn {
+    flex: 0 1 auto;
+    height: 3.1rem;
+    padding: 0 0.45rem;
+    font-size: 0.9rem;
+  }
+
+  .actions .btn.primary {
+    flex: 1 1 auto;
+  }
+
+  .actions > * + * {
+    margin-left: 0.3rem;
+  }
+
+  .note {
+    font-size: 0.78rem;
+  }
+
+  .next-stop {
+    padding: 0.3rem 0.65rem;
+    font-size: 0.86rem;
+  }
+
+  .next-stop b {
+    font-size: 0.95rem;
+  }
+
+  /* 有途经点那一行时再收紧一点：提示卡的标题和剩余里程排在同一行，海拔数字小一号 */
+  .instrument.has-stop .alert-head b {
+    font-size: 1rem;
+  }
+
+  .instrument.has-stop .badge {
+    padding: 0.06rem 0.4rem;
+    font-size: 0.72rem;
+  }
+
+  .instrument.has-stop .elev-value {
+    font-size: 4.1rem;
+  }
+
+  .instrument.has-stop .elev-value.is-wide {
+    font-size: 3.8rem;
+  }
+
+  .chart-panel {
+    padding: 0.8rem 0.8rem 0.7rem;
+  }
+
+  .ahead {
+    padding: 0.45rem 0.65rem;
+  }
+
+  .ahead b {
+    font-size: 1rem;
+  }
+
+  /* 高程曲线：说明文字收起；标题和范围选择一行放不下时，范围选择换到下一行并占满 */
+  .chart-head {
+    flex-wrap: wrap;
+    gap: 0.5rem 0.8rem;
+  }
+
+  .chart-title span {
+    display: none;
+  }
+
+  /* 范围选择换行后给右边的全屏按钮留出位置 */
+  .chart-head .seg {
+    flex: 1 1 12rem;
+    min-width: 0;
+    max-width: calc(100% - 3.6rem);
+  }
+
+  .drive.is-chart-full .chart-title {
+    flex-basis: 100%;
+  }
+
+  .drive.is-chart-full .chart-head .seg {
+    max-width: calc(100% - 3.6rem);
+  }
+
+  .chart-full-btn {
+    margin-left: 0;
+  }
+
+  .chart-head .seg button {
+    flex: 1 1 auto;
+    min-width: 2.6rem;
+    padding: 0 0.5rem;
+  }
+
+  .ahead:not(.segment) {
+    display: none;
+  }
+
+  /* 曲线窄：按住时的提示条占满宽度、放不下就换行；地图小窗改贴在下沿，不和提示条重叠 */
+  .scrub {
+    left: 0;
+    right: 0;
+    transform: none;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.9rem;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .scrub .btn {
+    margin: 0.3rem 0 0.1rem 0.6rem;
+  }
+
+  .scrub-map {
+    top: auto;
+    bottom: 0.4rem;
+    width: 52%;
+  }
+
+  /* 规划页：表单各行收矮一点，最下面的说明才不会被切掉 */
+  .planner-body {
+    grid-template-columns: 19rem minmax(0, 1fr);
+  }
+
+  .field input,
+  .field-row .btn {
+    height: 3.1rem;
+  }
+
+  .field-hint {
+    min-height: 1.2rem;
+  }
+
+  .planner-form .btn.big {
+    height: 3.4rem;
+    margin-top: 0.3rem;
+  }
+
+  .planner-status {
+    margin-top: 0.5rem;
+    font-size: 0.92rem;
+  }
+
+  .link-row {
+    margin-top: 0.5rem;
+  }
+
+  /* 挑方案：左边面板放宽到 21rem，名字、标签、里程各自一行放得下，三条方案不用滚动 */
+  .sheet[data-mode="options"] .planner-body {
+    grid-template-columns: 21rem minmax(0, 1fr);
+  }
+
+  .route-row-name {
+    font-size: 0.86rem;
+    margin-right: 0.35rem;
+  }
+
+  .tag {
+    padding: 0.02rem 0.4rem;
+    font-size: 0.72rem;
+    margin-right: 0.25rem;
+  }
+
+  .planner-pane {
+    padding: 0.7rem 0.8rem 0.9rem;
+  }
+
+  .link-row .btn {
+    padding: 0 0.3rem;
+    font-size: 0.88rem;
+  }
+
+  .route-row {
+    padding: 0.55rem 0.8rem 0.6rem;
+  }
+
+  .route-row-meta {
+    font-size: 0.86rem;
+  }
+
+  .route-row-meta span {
+    margin-right: 0.4rem;
+  }
+
+  .route-row-time {
+    font-size: 1.6rem;
+  }
+
+  .route-actions .btn {
+    padding: 0 0.5rem;
+  }
+
+  /* 路线码键盘：右边面板窄，键和数字格收小一点 */
+  .keypad {
+    grid-template-columns: repeat(3, 5.6rem);
+  }
+
+  .code-slots span {
+    width: 2.6rem;
+    margin: 0 0.2rem;
+  }
+
+  .code-view .code-slots span {
+    width: 2.8rem;
+    height: 4rem;
+    font-size: 2.4rem;
+  }
+
+  /* 设置页 */
+  .settings-pane {
+    grid-template-columns: 11rem minmax(0, 1fr);
+  }
+
+  .dialog-mask.is-wide .dialog-card {
+    width: 32rem;
+  }
+
+  .settings-content {
+    padding: 1.2rem 1.2rem 1.1rem;
+  }
+}
+
+/* 半屏里更窄的一段（宽高比 1.1～1.3）：标题和范围选择一行放不下，
+ * 标题右边放全屏按钮，范围选择整行排在下面 */
+@media (min-aspect-ratio: 11/10) and (max-aspect-ratio: 13/10) {
+  .drive:not(.is-chart-full) .chart-full-btn {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .drive:not(.is-chart-full) .chart-head .seg {
+    order: 2;
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}
+
+/* ---------- 竖屏 / 接近方形的屏幕 ----------
+ * 蔚来二代平台（ET7、ET5、ES6 等）的中控是 12.8 英寸 1728×1888，比正方形略高；
+ * 浏览器再占掉一条地址栏，网页区域大约是宽:高 = 0.85～0.95。更高的竖屏也走这里。
+ * 上半屏是仪表，下半屏是高程曲线；规划页改成上下排。
+ */
+
+@media (max-aspect-ratio: 11/10) {
+  html {
+    font-size: 2.2vw;
+    font-size: max(11px, min(2.3vw, calc(var(--vh) * 1.95)));
+  }
+
+  .brand span {
+    display: none;
+  }
+
+  .drive {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .instrument {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-gap: 0.6rem;
+    align-items: stretch;
+  }
+
+  .instrument > * + * {
+    margin-top: 0;
+  }
+
+  .stats {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .progress,
+  .actions,
+  .note,
+  .next-stop {
+    grid-column: 1 / -1;
+  }
+
+  .instrument.has-stop .note {
+    display: block;
+  }
+
+  /* 曲线全屏：顶上那行数单独占一行，范围选择和全屏按钮在第二行 */
+  .drive.is-chart-full .chart-title {
+    flex-basis: 100%;
+  }
+
+  .drive.is-chart-full .chart-head .seg {
+    max-width: calc(100% - 3.6rem);
+  }
+
+  .planner-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  /* 规划表单：左栏起点、途经点、终点，右栏生成按钮和路线码，省下高度给下面的列表 */
+  .planner-form {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    grid-column-gap: 1rem;
+    align-content: start;
+    overflow: visible;
+  }
+
+  .planner-form > .field {
+    grid-column: 1;
+  }
+
+  .planner-form > .field:nth-of-type(1) {
+    grid-row: 1;
+  }
+
+  .planner-form > .field.waypoints {
+    grid-row: 2;
+  }
+
+  .planner-form > .field:nth-of-type(3) {
+    grid-row: 3 / 5;
+  }
+
+  .planner-form > #generateBtn {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 2.35rem;
+  }
+
+  .planner-form > .planner-status {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
+  }
+
+  .planner-form > .link-row {
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: 0;
+    align-self: start;
+  }
+
+  .planner-form > .link-hint {
+    grid-column: 2;
+    grid-row: 4;
+  }
+
+  /* 挑方案：方案横着排成一行卡片，省下高度给地图和高程走势 */
+  .route-pane {
+    flex: none;
+  }
+
+  .route-list {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-gap: 0.4rem;
+    max-height: 17rem;
+    margin: 0;
+  }
+
+  .route-row + .route-row {
+    margin-top: 0;
+  }
+
+  .route-row {
+    background: var(--panel-2);
+  }
+
+  .route-row.is-selected {
+    background: var(--accent-soft);
+  }
+
+  /* 卡片窄：标签另起一行，不截断 */
+  .route-row-head {
+    flex-wrap: wrap;
+  }
+
+  .route-row-name {
+    flex: 0 0 calc(100% - 1.2rem);
+    margin-right: 0;
+    margin-bottom: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+
+  .route-row-time {
+    font-size: 1.55rem;
+  }
+
+  .settings-pane {
+    grid-template-columns: 11.5rem minmax(0, 1fr);
+  }
+}
+
+/* 手机竖屏不是目标设备，这里只保证能看、不横向溢出 */
+@media (max-aspect-ratio: 11/10) and (max-width: 600px) {
+  html {
+    font-size: max(11px, 3.4vw);
+  }
+
+  .route-title-label,
+  .clock {
+    display: none;
+  }
+
+  .instrument {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ahead:not(.segment) {
+    display: none;
+  }
+
+  .planner-body {
+    overflow-y: auto;
+    grid-template-rows: auto minmax(22rem, 1fr);
+  }
+
+  .planner-form {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .planner-form > #generateBtn,
+  .planner-form > .link-row {
+    align-self: stretch;
+  }
+
+  .planner-form > #generateBtn {
+    margin-top: 0.6rem;
+  }
+
+  .planner-form > .link-row {
+    margin-top: 0.8rem;
+  }
+
+  .route-list {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: none;
+  }
+
+  /* 设置：菜单改成顶上一排 */
+  .settings-pane {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-menu {
+    display: flex;
+    padding: 0.6rem;
+    overflow-x: auto;
+  }
+
+  .settings-menu h2 {
+    display: none;
+  }
+
+  .settings-menu button {
+    flex: none;
+    width: auto;
+  }
+
+  .settings-menu button + button {
+    margin-top: 0;
+    margin-left: 0.3rem;
+  }
+
+  .settings-content {
+    padding: 1rem;
+  }
+}

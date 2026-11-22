@@ -1,0 +1,8 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# 高程数据和运行时数据都不进仓库
+data/

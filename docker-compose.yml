@@ -1,0 +1,33 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GC_SKIP_LOCAL_ENV: "1"
+      DEM_DATA_DIR: /data/dem
+      GC_CAR_DATA_DIR: /data/app
+    volumes:
+      - ./data:/data
+    # 只在本机开放，外面经 Caddy 访问。已经有自己的 nginx 的话，可以不用 Caddy，直接反向代理到 127.0.0.1:8000
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
