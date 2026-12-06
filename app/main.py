@@ -151,7 +151,7 @@ def resolve_dem_data_dir() -> Path:
 DEM_DATA_DIR = resolve_dem_data_dir()
 
 
-app = FastAPI(title="览蔚高程 · 车机版", version="0.17.2")
+app = FastAPI(title="览蔚高程 · 车机版", version="0.18.0")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.include_router(car_router)
 

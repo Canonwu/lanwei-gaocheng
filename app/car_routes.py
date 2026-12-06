@@ -14,7 +14,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 
-from app import car_amap, car_diag, car_link, car_route
+from app import car_amap, car_diag, car_link, car_route, car_track
 
 
 CAR_PAGE = "/static/car/index.html"
@@ -25,6 +25,8 @@ router.include_router(car_diag.router)
 router.include_router(car_route.router)
 router.include_router(car_amap.search_router)
 router.include_router(car_amap.map_router)
+router.include_router(car_track.router)
+router.include_router(car_track.page_router)  # 手机扫码下载轨迹，靠链接里的随机令牌
 
 
 @router.get("/car", include_in_schema=False)

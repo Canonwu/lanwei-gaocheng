@@ -2056,6 +2056,54 @@ dd {
   flex: 1 1 auto;
 }
 
+/* 导出到两步路：左边二维码，右边说明 */
+.recap-export {
+  display: block;
+  margin: 0.9rem auto 0;
+}
+
+.track-export {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  min-height: 8rem;
+}
+
+.track-export-status {
+  flex: 1 1 auto;
+  text-align: center;
+  color: var(--muted);
+}
+
+.track-qr {
+  flex: 0 0 auto;
+  width: min(15rem, calc(var(--vh, 1vh) * 48));
+  height: min(15rem, calc(var(--vh, 1vh) * 48));
+  padding: 0.4rem;
+  border-radius: var(--r-card);
+  background: #fff;
+}
+
+.track-export-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.track-export-text b {
+  display: block;
+  font-size: 1.15rem;
+}
+
+.track-export-text p {
+  margin-top: 0.45rem;
+  overflow-wrap: anywhere;
+}
+
+.track-export-note {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
 /* 校准底部留白：铺满整个窗口（不受留白影响），横条贴着窗口的真正底边 */
 .inset-cal {
   position: fixed;
@@ -2837,5 +2885,13 @@ dd {
 
   .settings-content {
     padding: 1rem;
+  }
+}
+
+/* 竖屏（手机）上二维码放上面 */
+@media (max-aspect-ratio: 1/1) {
+  .track-export {
+    flex-direction: column;
+    text-align: center;
   }
 }

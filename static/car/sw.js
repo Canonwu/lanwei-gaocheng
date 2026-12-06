@@ -9,7 +9,7 @@
  * 装新版本时不从网上下音频（只从旧缓存里搬）；等页面发来 cache-media（页面空闲了，或开始跟随）再一个接一个地下。
  * 车机网络慢（实测有时每秒不到 2 KB），一边下载一边算路线，算路的回应就回不来。
  */
-var VERSION = "0.17.2";
+var VERSION = "0.18.0";
 var CACHE = "car-" + VERSION;
 var MEDIA_CACHE = "car-media"; // 不带版本号，跨版本保留
 var SCOPE_PATH = new URL("./", self.location).pathname;

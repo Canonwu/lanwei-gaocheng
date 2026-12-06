@@ -66,6 +66,16 @@
     return { lng: lng + dLng, lat: lat + dLat };
   }
 
+  // 高德坐标反算回 WGS84：没有公式，迭代几次，误差不到 1 厘米。
+  function gcj02ToWgs84(lng, lat) {
+    var wgs = { lng: lng, lat: lat };
+    for (var i = 0; i < 4; i += 1) {
+      var back = wgs84ToGcj02(wgs.lng, wgs.lat);
+      wgs = { lng: wgs.lng + (lng - back.lng), lat: wgs.lat + (lat - back.lat) };
+    }
+    return wgs;
+  }
+
   function haversineM(a, b) {
     var R = 6371008.8;
     var lat1 = (a.lat * Math.PI) / 180;
@@ -1357,6 +1367,145 @@
     return Boolean(failure && failure.kind === "http" && failure.status === 404 && failure.detail === "Not Found");
   }
 
+  // ---------- 行驶轨迹（导出到两步路） ----------
+  // 跟随时把实际走过的位置记下来：有定位用定位点，按时间估算时用规划路线上的对应位置。坐标都是 WGS84。
+  // 一个点是 [经度, 纬度, 海拔或 null, 出发后第几秒]，每隔 TRACK_STEP_M 米记一个；
+  // 点数超过 TRACK_MAX_POINTS 就把整条轨迹精简一遍（道格拉斯-普克算法，弯道多的地方留的点多）。
+
+  var TRACK_STEP_M = 20;
+  var TRACK_MAX_POINTS = 2000;
+  var TRACK_JUMP_M = 5000; // 两次记录之间跳这么远，多半是定位乱跳，丢掉这个点
+
+  function newTrack() {
+    return { pts: [] };
+  }
+
+  // 规划路线上第 distance 米处的 WGS84 坐标。采样点带 wgs84 字段就用它；
+  // 车机用的精简路线只有高德坐标，就从高德坐标反算。
+  function wgs84AtDistance(samples, distance) {
+    if (!samples || !samples.length) return null;
+    var i = clamp(lowerBound(samples, distance), 1, samples.length - 1);
+    if (samples.length === 1) i = 0;
+    var a = samples[Math.max(0, i - 1)];
+    var b = samples[i];
+    var span = Number(b.distance_m) - Number(a.distance_m);
+    var ratio = span > 0 ? clamp((distance - Number(a.distance_m)) / span, 0, 1) : 0;
+    var wa = sampleWgs84(a);
+    var wb = sampleWgs84(b);
+    if (wa && wb) return { lng: wa.lng + (wb.lng - wa.lng) * ratio, lat: wa.lat + (wb.lat - wa.lat) * ratio };
+    var ga = sampleGcj02(a);
+    var gb = sampleGcj02(b);
+    if (!ga || !gb) return null;
+    return gcj02ToWgs84(ga.lng + (gb.lng - ga.lng) * ratio, ga.lat + (gb.lat - ga.lat) * ratio);
+  }
+
+  function round(value, digits) {
+    var f = Math.pow(10, digits);
+    return Math.round(value * f) / f;
+  }
+
+  // 记一个点。离上一个点不到 TRACK_STEP_M 米不记；返回是否记下了。
+  function trackAdd(track, lng, lat, elevation, seconds) {
+    if (!track || !Array.isArray(track.pts)) return false;
+    lng = num(lng);
+    lat = num(lat);
+    if (lng === null || lat === null || Math.abs(lng) > 180 || Math.abs(lat) > 90) return false;
+    var pts = track.pts;
+    var last = pts.length ? pts[pts.length - 1] : null;
+    if (last) {
+      var moved = haversineM({ lng: last[0], lat: last[1] }, { lng: lng, lat: lat });
+      if (moved < TRACK_STEP_M || moved > TRACK_JUMP_M) return false;
+    }
+    var ele = num(elevation);
+    pts.push([round(lng, 6), round(lat, 6), ele === null ? null : Math.round(ele), Math.max(0, Math.round(num(seconds) || 0))]);
+    if (pts.length > TRACK_MAX_POINTS) track.pts = simplifyTrack(pts, Math.round(TRACK_MAX_POINTS * 0.6));
+    return true;
+  }
+
+  // 精简到不超过 target 个点：首尾一定留下，偏离直线最远的点优先留。
+  function simplifyTrack(pts, target) {
+    if (!pts || pts.length <= target || pts.length < 3) return (pts || []).slice();
+    var lat0 = (pts[0][1] * Math.PI) / 180;
+    var kx = 111320 * Math.cos(lat0);
+    var ky = 110540;
+    function offset(p, a, b) {
+      var ax = a[0] * kx, ay = a[1] * ky;
+      var dx = b[0] * kx - ax, dy = b[1] * ky - ay;
+      var px = p[0] * kx - ax, py = p[1] * ky - ay;
+      var len2 = dx * dx + dy * dy;
+      var t = len2 > 0 ? clamp((px * dx + py * dy) / len2, 0, 1) : 0;
+      var ex = px - t * dx, ey = py - t * dy;
+      return Math.sqrt(ex * ex + ey * ey);
+    }
+    function keepWith(tolerance) {
+      var keep = new Array(pts.length);
+      keep[0] = keep[pts.length - 1] = true;
+      var stack = [[0, pts.length - 1]];
+      while (stack.length) {
+        var range = stack.pop();
+        var worst = -1, worstAt = -1;
+        for (var i = range[0] + 1; i < range[1]; i += 1) {
+          var d = offset(pts[i], pts[range[0]], pts[range[1]]);
+          if (d > worst) {
+            worst = d;
+            worstAt = i;
+          }
+        }
+        if (worstAt > 0 && worst > tolerance) {
+          keep[worstAt] = true;
+          stack.push([range[0], worstAt], [worstAt, range[1]]);
+        }
+      }
+      return pts.filter(function (_, index) {
+        return keep[index];
+      });
+    }
+    var tolerance = 2;
+    var result = keepWith(tolerance);
+    while (result.length > target) {
+      tolerance *= 2;
+      result = keepWith(tolerance);
+    }
+    return result;
+  }
+
+  // 上传给服务器的内容：时间换成 Unix 秒，起点终点做成标注点。
+  function trackPayload(record, base) {
+    var pts = (record && record.pts) || [];
+    var startS = Math.round(((record && record.startedAt) || 0) / 1000);
+    var marks = [];
+    if (pts.length) {
+      marks.push({ name: (record.from || "起点").slice(0, 40), lng: pts[0][0], lat: pts[0][1], ele: pts[0][2] });
+      var end = pts[pts.length - 1];
+      marks.push({ name: (record.to || (record.arrived ? "终点" : "结束")).slice(0, 40), lng: end[0], lat: end[1], ele: end[2] });
+    }
+    return {
+      title: (record && record.title) || "",
+      points: pts.map(function (p) {
+        return [p[0], p[1], p[2], startS > 0 ? startS + p[3] : null];
+      }),
+      marks: marks,
+      base: base || "",
+    };
+  }
+
+  // 本机存的轨迹：新的放前面，同一次行程（出发时间相同）只留一条，最多 keep 条。
+  function saveTrackRecord(list, record, keep) {
+    var rest = (Array.isArray(list) ? list : []).filter(function (item) {
+      return item && item.startedAt !== record.startedAt;
+    });
+    return [record].concat(rest).slice(0, keep);
+  }
+
+  function findTrackRecord(list, startedAt) {
+    var found = null;
+    (Array.isArray(list) ? list : []).some(function (item) {
+      if (item && item.startedAt === startedAt && Array.isArray(item.pts) && item.pts.length >= 2) found = item;
+      return Boolean(found);
+    });
+    return found;
+  }
+
   // ---------- 行车日志 ----------
 
   function appendLog(list, entry, limit) {
@@ -1371,6 +1520,7 @@
     num: num,
     clamp: clamp,
     wgs84ToGcj02: wgs84ToGcj02,
+    gcj02ToWgs84: gcj02ToWgs84,
     haversineM: haversineM,
     hasElevation: hasElevation,
     displayElevation: displayElevation,
@@ -1433,6 +1583,15 @@
     paceFactor: paceFactor,
     tripSummary: tripSummary,
     tripRemarks: tripRemarks,
+    TRACK_STEP_M: TRACK_STEP_M,
+    TRACK_MAX_POINTS: TRACK_MAX_POINTS,
+    newTrack: newTrack,
+    wgs84AtDistance: wgs84AtDistance,
+    trackAdd: trackAdd,
+    simplifyTrack: simplifyTrack,
+    trackPayload: trackPayload,
+    saveTrackRecord: saveTrackRecord,
+    findTrackRecord: findTrackRecord,
     greeting: greeting,
     ALTITUDE_LEVELS: ALTITUDE_LEVELS,
     altitudeEntries: altitudeEntries,

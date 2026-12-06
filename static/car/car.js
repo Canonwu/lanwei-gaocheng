@@ -9,8 +9,8 @@
   var C = window.CarCore;
   var config = window.CAR_CONFIG || {};
   var API_BASE = String(config.API_BASE_URL || "").replace(/\/$/, "");
-  var VERSION = "car-0.17.2";
-  var STORE = { settings: "car:settings:v1", recent: "car:recentRoutes:v1", active: "car:activeRoute:v1", log: "car:log:v1", places: "car:places:v1", trips: "car:trips:v1" };
+  var VERSION = "car-0.18.0";
+  var STORE = { settings: "car:settings:v1", recent: "car:recentRoutes:v1", active: "car:activeRoute:v1", log: "car:log:v1", places: "car:places:v1", trips: "car:trips:v1", tracks: "car:tracks:v1" };
   // 方案分两批要：先要“高德推荐 / 躲避拥堵 / 高速优先”（高德一秒内能回完），算好就先显示；
   // “不走高速”同时去要，算好再补进列表。这样不用等最慢的那一批。
   var ROUTE_BATCHES = [[10, 12, 19], [13]];
@@ -48,6 +48,7 @@
     pendingPick: null, // 路线码里带来的“手机上选的方案”，算完路后用它直接选定
     trip: null, // 正在进行的行程的累计数（见“行程记录”一节）
     trips: [], // 最近 20 次行程的复盘
+    tracks: [], // 最近 TRACK_KEEP 次行程的行驶轨迹（导出到两步路用），和复盘按出发时间对应
     updateAvailable: "", // 检测到的新版本号
     updateDismissed: "", // 这次打开页面后点过“稍后”的版本号，不再重复问
     altitude: { profile: null, entries: [], announced: {} }, // 高海拔提醒：当前路线上的各个入口和播过的记录 // offRoute：alert 仅提醒 / replan 提醒并重新规划
@@ -492,6 +493,8 @@
   function newTrip() {
     return {
       title: routeTitle(state.origin, state.destination, state.waypoints),
+      from: placeLabel(state.origin),
+      to: placeLabel(state.destination),
       startedAt: Date.now(),
       lastAt: Date.now(),
       drivenM: 0,
@@ -505,6 +508,7 @@
       lastM: state.currentM,
       plannedM: Math.max(0, state.total - state.currentM),
       said: {},
+      track: C.newTrack(),
     };
   }
 
@@ -548,7 +552,75 @@
     if (delta > 0 && delta < 5000) trip.drivenM += delta;
     trip.lastM = state.currentM;
     trip.lastAt = Date.now();
+    if (Date.now() - lastTrackFixAt > TRACK_FIX_FRESH_MS) {
+      // 没有新的定位点（按时间估算、模拟、进了隧道）：记规划路线上的对应位置
+      var point = C.wgs84AtDistance(state.samples, state.currentM);
+      if (point) C.trackAdd(trip.track, point.lng, point.lat, C.elevationAtDistance(state.samples, state.currentM), tripSeconds(trip));
+    }
     tripMilestones(trip);
+  }
+
+  // ---------- 行驶轨迹（导出到两步路） ----------
+  // 跟随时记下实际走过的位置（WGS84），行程结束后和复盘一起存在本机，最多留 TRACK_KEEP 次。
+  // 有定位时用定位点（偏离路线、绕路也照实记）；按时间估算时用规划路线上的位置补上。
+  // 导出时传到服务器做成 GPX 文件，车机上显示二维码，手机扫码下载后用两步路打开。
+
+  var TRACK_KEEP = 10;
+  var TRACK_FIX_FRESH_MS = 30000;
+  var lastTrackFixAt = 0;
+
+  function tripSeconds(trip) {
+    return (Date.now() - trip.startedAt) / 1000;
+  }
+
+  // 定位点：精度太差的不记；对上路线时海拔用路线上的高程（比定位给的海拔准），偏离时用定位给的
+  function trackFix(fix) {
+    var trip = state.trip;
+    if (!trip || !state.following || state.paused) return;
+    if (fix.accuracy !== null && fix.accuracy > C.MATCH_MAX_ACCURACY_M) return;
+    var elevation = state.matchStatus === "trusted" ? C.elevationAtDistance(state.samples, state.currentM) : fix.altitude;
+    C.trackAdd(trip.track, fix.lng, fix.lat, elevation, tripSeconds(trip));
+    lastTrackFixAt = Date.now();
+  }
+
+  function saveTrackOf(trip, summary) {
+    if (!trip.track || !trip.track.pts || trip.track.pts.length < 2) return;
+    var record = { startedAt: summary.startedAt, title: summary.title, from: trip.from || "", to: trip.to || "", arrived: summary.arrived, pts: trip.track.pts };
+    state.tracks = C.saveTrackRecord(state.tracks, record, TRACK_KEEP);
+    // 本机存储满了就少留几条旧的
+    while (!writeStore(STORE.tracks, state.tracks) && state.tracks.length > 1) state.tracks = state.tracks.slice(0, -1);
+  }
+
+  function exportTrack(record) {
+    if (!record) return;
+    var box = el("div", "track-export");
+    var status = el("p", "track-export-status", "正在生成下载二维码…");
+    box.appendChild(status);
+    var options = { title: "导出到两步路", body: box, okText: "完成", cancelText: null, wide: true };
+    showDialog(options);
+    logEvent("track-export", { n: record.pts.length });
+    var payload = C.trackPayload(record, window.location.origin);
+    api("/api/car/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), timeoutMs: 30000, retries: 1 }).then(
+      function (data) {
+        if (dialogCurrent !== options) return;
+        box.textContent = "";
+        var qr = el("img", "track-qr");
+        qr.alt = "轨迹下载二维码";
+        qr.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(String(data.qr_svg || ""));
+        box.appendChild(qr);
+        var text = el("div", "track-export-text");
+        text.appendChild(el("b", "", "用手机扫码，下载轨迹文件"));
+        text.appendChild(el("p", "", "下载后用两步路打开，或在两步路里导入这个 .gpx 文件。"));
+        text.appendChild(el("p", "", record.title + " · " + data.km + " km · " + data.points + " 个轨迹点"));
+        text.appendChild(el("p", "track-export-note", "微信扫码后要点右上角，选“在浏览器打开”才能下载。链接 7 天内有效。"));
+        box.appendChild(text);
+      },
+      function (error) {
+        if (dialogCurrent !== options) return;
+        var missing = C.isMissingEndpoint(error);
+        status.textContent = missing ? "服务器还没有开通轨迹导出，请更新服务器后再试。" : "导出失败：" + ((error && error.message) || "请稍后重试");
+      }
+    );
   }
 
   // 每秒一次：累计行驶和休息的时间。车速不到 5 km/h 算休息；按时间估算位置时一直算行驶
@@ -604,6 +676,7 @@
     if (summary.km < 1) return; // 没怎么开，不记
     state.trips = [summary].concat(state.trips).slice(0, 20);
     writeStore(STORE.trips, state.trips);
+    saveTrackOf(trip, summary);
     logEvent("trip", { km: summary.km, min: summary.totalMin, arrived: summary.arrived ? 1 : 0 });
     if (reason !== "switch") showTripRecap(summary);
   }
@@ -642,6 +715,16 @@
     C.tripRemarks(summary).forEach(function (line) {
       body.appendChild(el("p", "recap-remark", line));
     });
+    var track = C.findTrackRecord(state.tracks, summary.startedAt);
+    if (track) {
+      var exportBtn = el("button", "btn recap-export", "导出到两步路");
+      exportBtn.type = "button";
+      exportBtn.addEventListener("click", function () {
+        closeDialog(false);
+        exportTrack(track);
+      });
+      body.appendChild(exportBtn);
+    }
     showDialog({
       title: summary.arrived ? "到了，一路辛苦" : "行程结束",
       body: body,
@@ -676,7 +759,7 @@
       item.type = "button";
       var when = new Date(summary.startedAt);
       item.appendChild(el("b", "", summary.title || "行程"));
-      item.appendChild(el("span", "", when.getMonth() + 1 + " 月 " + when.getDate() + " 日 " + C.fmtClock(when) + " · " + summary.km + " km · " + minutesText(summary.totalMin) + (summary.arrived ? "" : " · 中途结束")));
+      item.appendChild(el("span", "", when.getMonth() + 1 + " 月 " + when.getDate() + " 日 " + C.fmtClock(when) + " · " + summary.km + " km · " + minutesText(summary.totalMin) + (summary.arrived ? "" : " · 中途结束") + (C.findTrackRecord(state.tracks, summary.startedAt) ? " · 有轨迹" : "")));
       item.addEventListener("click", function () {
         showTripRecap(summary);
       });
@@ -1118,6 +1201,7 @@
     if (trip && typeof trip === "object" && Number(trip.startedAt) > 0 && Date.now() - Number(trip.lastAt || 0) < TRIP_RESUME_MS) {
       trip.said = trip.said || {};
       trip.line = Array.isArray(trip.line) ? trip.line : [];
+      trip.track = trip.track && Array.isArray(trip.track.pts) ? trip.track : C.newTrack(); // 0.18.0 以前的行程没有轨迹
       state.trip = trip;
     }
     return true;
@@ -2515,6 +2599,7 @@
       return;
     }
     matchFix(fix);
+    trackFix(fix);
     maybeAlertOffRoute();
     maybeReplan();
     afterPositionChange();
@@ -4018,7 +4103,7 @@
     els.clearDataBtn.addEventListener("click", function () {
       showDialog({
         title: "清除路线数据？",
-        message: "当前路线、最近路线和行程记录会全部删除，不能恢复。常用地点和设置保留。",
+        message: "当前路线、最近路线、行程记录和轨迹会全部删除，不能恢复。常用地点和设置保留。",
         okText: "清除",
         onOk: clearRouteData,
       });
@@ -4028,6 +4113,8 @@
       state.trip = null;
       state.trips = [];
       removeStore(STORE.trips);
+      state.tracks = [];
+      removeStore(STORE.tracks);
       removeStore(STORE.recent);
       removeStore(STORE.active);
       state.profile = null;
@@ -4123,6 +4210,8 @@
     state.places = C.normalizePlaces(readStore(STORE.places, null));
     var savedTrips = readStore(STORE.trips, []);
     state.trips = Array.isArray(savedTrips) ? savedTrips.slice(0, 20) : [];
+    var savedTracks = readStore(STORE.tracks, []);
+    state.tracks = Array.isArray(savedTracks) ? savedTracks.slice(0, TRACK_KEEP) : [];
     state.device = C.deviceKind(state.settings.device, deviceEnv());
     document.documentElement.setAttribute("data-device", state.device);
     logEvent("boot", { v: VERSION, device: state.device });

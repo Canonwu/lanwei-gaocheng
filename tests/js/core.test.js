@@ -1346,3 +1346,92 @@ test("exitRouteVisible: only with a route loaded and not while following", () =>
   assert.equal(core.exitRouteVisible(true, true), false, "while driving, end following first");
   assert.equal(core.exitRouteVisible(false, false), false, "nothing to exit");
 });
+
+// ---------- 行驶轨迹（导出到两步路） ----------
+
+test("trackAdd keeps one point every 20 m and drops GPS jumps", () => {
+  const track = core.newTrack();
+  assert.equal(core.trackAdd(track, 104.06, 30.65, 500.4, 0), true);
+  assert.equal(core.trackAdd(track, 104.06005, 30.65, 500, 1), false); // 约 5 米
+  assert.equal(core.trackAdd(track, 104.0603, 30.65, 501, 3), true); // 约 29 米
+  assert.equal(core.trackAdd(track, 105.5, 30.65, 501, 4), false); // 一下跳了一百多公里
+  assert.equal(core.trackAdd(track, "x", 30.65, 501, 4), false);
+  assert.deepEqual(track.pts[0], [104.06, 30.65, 500, 0]);
+  assert.equal(track.pts.length, 2);
+});
+
+test("trackAdd keeps missing heights as null", () => {
+  const track = core.newTrack();
+  core.trackAdd(track, 104.06, 30.65, null, 0);
+  assert.equal(track.pts[0][2], null);
+});
+
+test("a long drive is simplified so the track never grows past the cap", () => {
+  const track = core.newTrack();
+  for (let i = 0; i < core.TRACK_MAX_POINTS * 3; i += 1) {
+    // 一条弯来弯去的路
+    core.trackAdd(track, 104 + i * 0.0003, 30 + Math.sin(i / 20) * 0.01, 500, i);
+  }
+  assert.ok(track.pts.length <= core.TRACK_MAX_POINTS);
+  assert.ok(track.pts.length > 100);
+  assert.deepEqual(track.pts[0], [104, 30, 500, 0]);
+});
+
+test("simplifyTrack keeps the ends and the corners of a road", () => {
+  const pts = [];
+  for (let i = 0; i <= 100; i += 1) pts.push([104 + i * 0.0002, 30, null, i]); // 往东
+  for (let i = 1; i <= 100; i += 1) pts.push([104.02, 30 + i * 0.0002, null, 100 + i]); // 拐弯往北
+  const simple = core.simplifyTrack(pts, 10);
+  assert.ok(simple.length <= 10);
+  assert.deepEqual(simple[0], pts[0]);
+  assert.deepEqual(simple[simple.length - 1], pts[pts.length - 1]);
+  assert.ok(simple.some((p) => p[0] === 104.02 && p[1] === 30)); // 拐角留下了
+});
+
+test("wgs84AtDistance follows the planned route in WGS84", () => {
+  const samples = flat.samples;
+  const start = core.wgs84AtDistance(samples, 0);
+  assert.equal(start.lng, Number(samples[0].wgs84_lng));
+  assert.equal(start.lat, Number(samples[0].wgs84_lat));
+  const middle = core.wgs84AtDistance(samples, 30000);
+  const gcj = core.positionAtDistance(samples, 30000);
+  assert.ok(Math.abs(middle.lng - gcj.lng) > 0.001); // 和高德坐标有几百米偏差，说明确实用的是 WGS84
+  assert.equal(core.wgs84AtDistance([{ distance_m: 0 }], 0), null);
+});
+
+test("gcj02ToWgs84 undoes the offset to within a centimetre", () => {
+  const wgs = { lng: 103.6105, lat: 31.0034 };
+  const gcj = core.wgs84ToGcj02(wgs.lng, wgs.lat);
+  assert.ok(core.haversineM(gcj, wgs) > 100); // 偏移有几百米
+  assert.ok(core.haversineM(core.gcj02ToWgs84(gcj.lng, gcj.lat), wgs) < 0.01);
+  // 和服务器换算的结果比，差不到 2 米（两边公式的小数处理不同）
+  const sample = flat.samples[50];
+  const back = core.gcj02ToWgs84(Number(sample.lng), Number(sample.lat));
+  assert.ok(core.haversineM(back, { lng: Number(sample.wgs84_lng), lat: Number(sample.wgs84_lat) }) < 2);
+});
+
+test("the compact route the car uses has only GCJ-02, and the track still comes out in WGS84", () => {
+  const compact = flat.samples.map((s) => ({ distance_m: s.distance_m, lng: s.lng, lat: s.lat, elevation_m: s.elevation_m }));
+  const full = core.wgs84AtDistance(flat.samples, 30123);
+  const fromGcj = core.wgs84AtDistance(compact, 30123);
+  assert.ok(core.haversineM(full, fromGcj) < 2);
+});
+
+test("trackPayload turns offsets into real times and adds start and end marks", () => {
+  const record = { title: "A → B", from: "A", to: "B", arrived: true, startedAt: 1765000000000, pts: [[104, 30, 500, 0], [104.01, 30, null, 60]] };
+  const payload = core.trackPayload(record, "https://gc.example.com");
+  assert.deepEqual(payload.points, [[104, 30, 500, 1765000000], [104.01, 30, null, 1765000060]]);
+  assert.deepEqual(payload.marks.map((m) => m.name), ["A", "B"]);
+  assert.equal(payload.base, "https://gc.example.com");
+});
+
+test("saved tracks keep the newest ones, one per trip", () => {
+  let list = [];
+  for (let i = 1; i <= 12; i += 1) list = core.saveTrackRecord(list, { startedAt: i, pts: [[0, 0, null, 0], [0, 1, null, 1]] }, 10);
+  list = core.saveTrackRecord(list, { startedAt: 12, pts: [[0, 0, null, 0], [0, 2, null, 1]] }, 10);
+  assert.equal(list.length, 10);
+  assert.equal(list[0].pts[1][1], 2);
+  assert.equal(core.findTrackRecord(list, 1), null); // 最早的两条被挤掉了
+  assert.equal(core.findTrackRecord(list, 5).startedAt, 5);
+  assert.equal(core.findTrackRecord([{ startedAt: 1, pts: [[0, 0, null, 0]] }], 1), null); // 只有一个点没法导出
+});
