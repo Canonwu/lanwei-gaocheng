@@ -38,7 +38,7 @@
 **1. 拿代码，写配置**
 
 ```bash
-git clone <本仓库地址> lanwei-gaocheng
+git clone https://github.com/Canonwu/lanwei-gaocheng.git
 cd lanwei-gaocheng
 cp .env.example .env
 ```
